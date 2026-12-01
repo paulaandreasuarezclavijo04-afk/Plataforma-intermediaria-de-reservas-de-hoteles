@@ -45,6 +45,11 @@ class SolicitudAsistencia(Base):
         nullable=False
     )
 
+    categoria: Mapped[str | None] = mapped_column(
+        String(30),
+        nullable=True
+    )
+
     estado: Mapped[str] = mapped_column(
         String(30),
         default="abierta",

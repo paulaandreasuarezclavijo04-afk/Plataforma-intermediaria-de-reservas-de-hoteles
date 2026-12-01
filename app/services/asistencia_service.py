@@ -61,6 +61,47 @@ class AsistenciaService:
         self.repo.flush()
         return solicitud
 
+    # ── HU-092 v1: crear ticket de soporte ──────────────────
+    def crear_ticket(self, *, usuario_actual, categoria: str, asunto: str, descripcion: str, reserva_id: int | None) -> SolicitudAsistencia:
+        categoria = categoria.strip().upper()
+        categorias = {"RESERVA", "PAGO", "CUENTA", "CONSULTA"}
+        if categoria not in categorias:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Categoría inválida. Válidas: {', '.join(sorted(categorias))}",
+            )
+        if not descripcion or not descripcion.strip():
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="La descripción no puede estar vacía")
+
+        if reserva_id is not None:
+            reserva = self.reservas.get_by_id(reserva_id)
+            if not reserva:
+                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Reserva no encontrada")
+            if reserva.usuario_id != usuario_actual.id and getattr(getattr(usuario_actual, "rol", None), "nombre", "") != "admin":
+                raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="No tienes permisos para asociar esta reserva")
+
+        tipo_map = {"RESERVA": "solicitud", "PAGO": "solicitud", "CUENTA": "consulta", "CONSULTA": "consulta"}
+        solicitud = SolicitudAsistencia(
+            asunto=asunto.strip(),
+            descripcion=descripcion.strip(),
+            tipo=tipo_map.get(categoria, "consulta"),
+            categoria=categoria,
+            estado="abierta",
+            usuario_id=usuario_actual.id,
+            reserva_id=reserva_id,
+        )
+        self.repo.add(solicitud)
+        self.repo.commit()
+        self.repo.flush()
+        return solicitud
+
+    def obtener_ticket(self, solicitud_id: int, usuario_actual) -> SolicitudAsistencia:
+        solicitud = self.obtener(solicitud_id)
+        rol = getattr(getattr(usuario_actual, "rol", None), "nombre", "")
+        if solicitud.usuario_id != usuario_actual.id and rol != "admin":
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="No tienes permisos para consultar esta solicitud")
+        return solicitud
+
     # ── Consultas ───────────────────────────────────────────
     def listar(
         self,
