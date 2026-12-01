@@ -46,6 +46,12 @@ class Hotel(Base):
         nullable=False
     )
 
+    estado: Mapped[str] = mapped_column(
+        String(30),
+        default="BORRADOR",
+        nullable=False
+    )
+
     propietario_id: Mapped[int] = mapped_column(
         ForeignKey("usuarios.id"),
         nullable=False
