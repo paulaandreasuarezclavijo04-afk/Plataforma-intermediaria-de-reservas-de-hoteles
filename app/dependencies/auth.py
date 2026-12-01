@@ -2,7 +2,7 @@
 # DEPENDENCIA — Obtener el usuario actual del token JWT
 # ─────────────────────────────────────────────────────────────
 
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, security, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 

@@ -2,8 +2,6 @@
 # SCHEMAS DE HOTEL — HU-016 (CRUD de hoteles)
 # ─────────────────────────────────────────────────────────────
 
-from datetime import date
-from decimal import Decimal
 from typing import Generic, TypeVar
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -13,95 +11,24 @@ T = TypeVar("T")
 
 class HotelCreate(BaseModel):
     nombre: str = Field(..., min_length=2, max_length=150)
-
     descripcion: str | None = Field(None, max_length=1000)
-
     direccion: str = Field(..., min_length=3, max_length=200)
-
     ciudad: str = Field(..., min_length=2, max_length=100)
-
     pais: str = Field(..., min_length=2, max_length=100)
-
-    telefono: str | None = Field(None, max_length=30, description="Formato: solo números, máximo 15 dígitos")
-
+    telefono: str | None = Field(None, max_length=30)
     propietario_id: int | None = Field(
         None,
         description="Si no se envía, se usa el primer propietario registrado"
     )
 
-    @field_validator("nombre")
-    @classmethod
-    def nombre_titlecase(cls, v: str) -> str:
-        return v.strip().title()
-
-    @field_validator("ciudad")
-    @classmethod
-    def ciudad_titlecase(cls, v: str) -> str:
-        return v.strip().title()
-
-    @field_validator("pais")
-    @classmethod
-    def pais_titlecase(cls, v: str) -> str:
-        return v.strip().title()
-
-    @field_validator("telefono")
-    @classmethod
-    def telefono_solo_numeros(cls, v: str | None) -> str | None:
-        if v is not None:
-            numeros = "".join(filter(str.isdigit, v))
-            if len(numeros) > 15:
-                raise ValueError("El teléfono no puede tener más de 15 dígitos")
-            if len(numeros) < 7:
-                raise ValueError("El teléfono debe tener al menos 7 dígitos")
-        return v
-
 
 class HotelUpdate(BaseModel):
     nombre: str | None = Field(None, min_length=2, max_length=150)
-
     descripcion: str | None = Field(None, max_length=1000)
-
     direccion: str | None = Field(None, min_length=3, max_length=200)
-
     ciudad: str | None = Field(None, min_length=2, max_length=100)
-
     pais: str | None = Field(None, min_length=2, max_length=100)
-
-    telefono: str | None = Field(None, max_length=30, description="Formato: solo números, máximo 15 dígitos")
-
-    model_config = ConfigDict(populate_by_name=True)
-
-    @field_validator("nombre")
-    @classmethod
-    def nombre_titlecase_if_provided(cls, v: str | None) -> str | None:
-        if v is not None:
-            return v.strip().title()
-        return v
-
-    @field_validator("ciudad")
-    @classmethod
-    def ciudad_titlecase_if_provided(cls, v: str | None) -> str | None:
-        if v is not None:
-            return v.strip().title()
-        return v
-
-    @field_validator("pais")
-    @classmethod
-    def pais_titlecase_if_provided(cls, v: str | None) -> str | None:
-        if v is not None:
-            return v.strip().title()
-        return v
-
-    @field_validator("telefono")
-    @classmethod
-    def telefono_solo_numeros_if_provided(cls, v: str | None) -> str | None:
-        if v is not None:
-            numeros = "".join(filter(str.isdigit, v))
-            if len(numeros) > 15:
-                raise ValueError("El teléfono no puede tener más de 15 dígitos")
-            if len(numeros) < 7:
-                raise ValueError("El teléfono debe tener al menos 7 dígitos")
-        return v
+    telefono: str | None = Field(None, max_length=30)
 
 
 class HotelResponse(BaseModel):
@@ -119,36 +46,62 @@ class HotelResponse(BaseModel):
     propietario_nombre: str | None = None
 
 
+# ── HU-016 v1 ───────────────────────────────────────────────
+ESTADOS_HOTEL = {"BORRADOR", "PUBLICADO", "RETIRADO"}
+
+
+class HotelCreateV1(BaseModel):
+    nombre: str = Field(..., min_length=2, max_length=150)
+    descripcion: str | None = Field(None, max_length=1000)
+    direccion: str = Field(..., min_length=3, max_length=200)
+    ciudad: str = Field(..., min_length=2, max_length=100)
+    pais: str = Field(default="Colombia", min_length=2, max_length=100)
+    telefono: str | None = Field(None, max_length=30)
+    estado: str = Field(default="BORRADOR")
+    propietario_id: int | None = None
+
+    @field_validator("estado")
+    @classmethod
+    def estado_valido(cls, v: str) -> str:
+        v = v.strip().upper()
+        if v not in ESTADOS_HOTEL:
+            raise ValueError(f"Estado inválido. Válidos: {', '.join(sorted(ESTADOS_HOTEL))}")
+        return v
+
+
+class HotelUpdateV1(BaseModel):
+    nombre: str | None = Field(None, min_length=2, max_length=150)
+    descripcion: str | None = Field(None, max_length=1000)
+    direccion: str | None = Field(None, min_length=3, max_length=200)
+    ciudad: str | None = Field(None, min_length=2, max_length=100)
+    pais: str | None = Field(None, min_length=2, max_length=100)
+    telefono: str | None = Field(None, max_length=30)
+    estado: str | None = None
+
+    @field_validator("estado")
+    @classmethod
+    def estado_valido(cls, v: str | None) -> str | None:
+        if v is None:
+            return v
+        v = v.strip().upper()
+        if v not in ESTADOS_HOTEL:
+            raise ValueError(f"Estado inválido. Válidos: {', '.join(sorted(ESTADOS_HOTEL))}")
+        return v
+
+
+class HotelDataV1(BaseModel):
+    id: int
+    nombre: str
+    ciudad: str
+    direccion: str | None = None
+    pais: str | None = None
+    estado: str
+    descripcion: str | None = None
+    telefono: str | None = None
+    activo: bool | None = None
+
+
 class ApiResponse(BaseModel, Generic[T]):
     mensaje: str
     data: T | None = None
     success: bool = True
-
-
-class HabitacionDisponibilidad(BaseModel):
-    id: int
-    tipo: str
-    capacidad: int
-    tarifa_noche: Decimal
-
-
-class DisponibilidadHotelData(BaseModel):
-    fecha_entrada: date
-    fecha_salida: date
-    habitaciones: list[HabitacionDisponibilidad]
-
-
-class HotelBusquedaItem(BaseModel):
-    id: int
-    nombre: str
-    ciudad: str
-    pais: str | None = None
-    direccion: str | None = None
-    descripcion: str | None = None
-
-
-class BusquedaHotelesData(BaseModel):
-    items: list[HotelBusquedaItem]
-    page: int
-    page_size: int
-    total: int

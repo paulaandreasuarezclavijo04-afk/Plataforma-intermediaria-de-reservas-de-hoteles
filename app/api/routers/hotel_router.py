@@ -2,25 +2,24 @@
 # ROUTER DE HOTELES — HU-016 (CRUD de hoteles)
 # ─────────────────────────────────────────────────────────────
 
-from datetime import date
-
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.orm import Session
 
 from app.api.schemas.hotel_schema import (
     ApiResponse,
-    BusquedaHotelesData,
-    DisponibilidadHotelData,
-    HabitacionDisponibilidad,
-    HotelBusquedaItem,
     HotelCreate,
+    HotelCreateV1,
+    HotelDataV1,
     HotelResponse,
     HotelUpdate,
+    HotelUpdateV1,
 )
+from app.dependencies.auth import get_current_user
 from app.repository.database.session import get_db
 from app.services.hotel_service import HotelService
 
 router = APIRouter(prefix="/api/hoteles", tags=["Hoteles"])
+router_v1 = APIRouter(prefix="/api/v1/hoteles", tags=["Hoteles"])
 
 
 @router.get(
@@ -84,69 +83,45 @@ def eliminar(hotel_id: int, db: Session = Depends(get_db)):
     return HotelService(db).eliminar(hotel_id)
 
 
-# ── HU-033 / HU-031 (v1) ────────────────────────────────────
-v1_router = APIRouter(prefix="/api/v1/hoteles", tags=["Hoteles"])
+def _map_hotel_v1(h) -> HotelDataV1:
+    return HotelDataV1(
+        id=h.id,
+        nombre=h.nombre,
+        ciudad=h.ciudad,
+        direccion=h.direccion,
+        pais=h.pais,
+        estado=getattr(h, "estado", "PUBLICADO" if h.activo else "RETIRADO"),
+        descripcion=h.descripcion,
+        telefono=h.telefono,
+        activo=h.activo,
+    )
 
 
-@v1_router.get(
-    "/buscar",
-    response_model=ApiResponse[BusquedaHotelesData],
-    summary="HU-031: buscar alojamiento",
-)
-def buscar_hoteles(
-    destino: str | None = Query(None, description="Destino/ciudad requerido"),
-    fecha_entrada: date | None = Query(None, description="YYYY-MM-DD"),
-    fecha_salida: date | None = Query(None, description="YYYY-MM-DD"),
-    huespedes: int = Query(1, ge=1, description="Número de huéspedes"),
-    page: int = Query(1, ge=1, description="Página"),
-    page_size: int = Query(10, ge=1, le=100, description="Tamaño de página"),
-    db: Session = Depends(get_db),
-):
-    if destino is None or not destino.strip():
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="El parámetro destino es obligatorio")
-    items, total = HotelService(db).buscar_hoteles(
-        destino=destino,
-        fecha_entrada=fecha_entrada,
-        fecha_salida=fecha_salida,
-        huespedes=huespedes,
-        page=page,
-        page_size=page_size,
-    )
-    data = BusquedaHotelesData(
-        items=[HotelBusquedaItem(id=h.id, nombre=h.nombre, ciudad=h.ciudad, pais=h.pais, direccion=h.direccion, descripcion=h.descripcion) for h in items],
-        page=page,
-        page_size=page_size,
-        total=total,
-    )
-    mensaje = "No se encontraron coincidencias" if total == 0 else "Búsqueda realizada correctamente"
-    return ApiResponse(mensaje=mensaje, data=data, success=True)
+@router_v1.get("", response_model=ApiResponse[list[HotelDataV1]], summary="HU-016: listar hoteles")
+def listar_v1(db: Session = Depends(get_db), current_user=Depends(get_current_user)):
+    hoteles = HotelService(db).listar_v1()
+    return ApiResponse(mensaje="Hoteles consultados correctamente", data=[_map_hotel_v1(h) for h in hoteles], success=True)
 
 
-@v1_router.get(
-    "/{hotel_id}/disponibilidad",
-    response_model=ApiResponse[DisponibilidadHotelData],
-    summary="HU-033: consultar disponibilidad de un hotel",
-)
-def consultar_disponibilidad(
-    hotel_id: int,
-    fecha_entrada: date = Query(..., description="YYYY-MM-DD"),
-    fecha_salida: date = Query(..., description="YYYY-MM-DD"),
-    huespedes: int = Query(..., ge=1, description="Número de huéspedes"),
-    db: Session = Depends(get_db),
-):
-    habitaciones = HotelService(db).consultar_disponibilidad(
-        hotel_id=hotel_id,
-        fecha_entrada=fecha_entrada,
-        fecha_salida=fecha_salida,
-        huespedes=huespedes,
-    )
-    data = DisponibilidadHotelData(
-        fecha_entrada=fecha_entrada,
-        fecha_salida=fecha_salida,
-        habitaciones=[HabitacionDisponibilidad(**h) for h in habitaciones],
-    )
-    return ApiResponse(
-        mensaje="Consulta de disponibilidad exitosa",
-        data=data,
-        success=True,
-    )
+@router_v1.get("/{hotel_id}", response_model=ApiResponse[HotelDataV1], summary="HU-016: consultar hotel")
+def obtener_v1(hotel_id: int, db: Session = Depends(get_db), current_user=Depends(get_current_user)):
+    h = HotelService(db).obtener_v1(hotel_id)
+    return ApiResponse(mensaje="Hotel consultado correctamente", data=_map_hotel_v1(h), success=True)
+
+
+@router_v1.post("", response_model=ApiResponse[HotelDataV1], status_code=status.HTTP_201_CREATED, summary="HU-016: crear hotel")
+def crear_v1(data: HotelCreateV1, db: Session = Depends(get_db), current_user=Depends(get_current_user)):
+    h = HotelService(db).crear_v1(data, current_user)
+    return ApiResponse(mensaje="Hotel creado correctamente", data=_map_hotel_v1(h), success=True)
+
+
+@router_v1.put("/{hotel_id}", response_model=ApiResponse[HotelDataV1], summary="HU-016: actualizar hotel")
+def actualizar_v1(hotel_id: int, data: HotelUpdateV1, db: Session = Depends(get_db), current_user=Depends(get_current_user)):
+    h = HotelService(db).actualizar_v1(hotel_id, data, current_user)
+    return ApiResponse(mensaje="Hotel actualizado correctamente", data=_map_hotel_v1(h), success=True)
+
+
+@router_v1.delete("/{hotel_id}", response_model=ApiResponse[HotelDataV1], summary="HU-016: retirar hotel (lógico)")
+def eliminar_v1(hotel_id: int, db: Session = Depends(get_db), current_user=Depends(get_current_user)):
+    h = HotelService(db).eliminar_v1(hotel_id, current_user)
+    return ApiResponse(mensaje="Hotel retirado correctamente", data=_map_hotel_v1(h), success=True)
