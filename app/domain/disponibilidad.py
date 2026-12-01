@@ -9,7 +9,7 @@ from typing import Iterable, Sequence
 
 
 # Estados de reserva que OCUPAN una habitación
-ESTADOS_QUE_OCUPAN = ("pendiente", "confirmada", "pagada")
+ESTADOS_QUE_OCUPAN = ("pendiente", "confirmada", "pagada", "PENDIENTE_PAGO", "pendiente_pago")
 
 
 def noches(entrada: date, salida: date) -> int:

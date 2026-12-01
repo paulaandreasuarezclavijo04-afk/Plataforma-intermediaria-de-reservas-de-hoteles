@@ -7,16 +7,21 @@ from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.orm import Session
 
 from app.api.schemas.reserva_schema import (
+    ApiResponse,
     CancelarReservaRequest,
     ConfirmacionResponse,
     ReservaCreate,
+    ReservaCreateV1,
     ReservaDetalle,
-    ReservaResponse
+    ReservaResponse,
+    ReservaV1Data,
 )
+from app.dependencies.auth import get_current_user
 from app.repository.database.session import get_db
 from app.services.reserva_service import ReservaService
 
 router = APIRouter(prefix="/api/reservas", tags=["Reservas"])
+router_v1 = APIRouter(prefix="/api/v1/reservas", tags=["Reservas"])
 
 
 @router.get(
@@ -122,3 +127,34 @@ def obtener(reserva_id: int, db: Session = Depends(get_db)):
 # )
 # def completar(reserva_id: int, db: Session = Depends(get_db)):
 #     return ReservaService(db).completar(reserva_id)
+
+
+@router_v1.post(
+    "",
+    response_model=ApiResponse[ReservaV1Data],
+    status_code=status.HTTP_201_CREATED,
+    summary="HU-036: crear reserva",
+)
+def crear_reserva_v1(
+    data: ReservaCreateV1,
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
+):
+    reserva = ReservaService(db).crear_v1(current_user, data)
+    habitacion = reserva.habitacion
+    hotel = habitacion.hotel if habitacion else None
+    return ApiResponse(
+        mensaje="Reserva creada; pendiente de pago",
+        data=ReservaV1Data(
+            id=reserva.id,
+            estado=reserva.estado,
+            hotel=getattr(hotel, "nombre", None),
+            habitacion_id=reserva.habitacion_id,
+            habitacion=getattr(habitacion, "numero", None),
+            fecha_entrada=reserva.fecha_entrada,
+            fecha_salida=reserva.fecha_salida,
+            huespedes=reserva.huespedes,
+            total=reserva.total,
+        ),
+        success=True,
+    )

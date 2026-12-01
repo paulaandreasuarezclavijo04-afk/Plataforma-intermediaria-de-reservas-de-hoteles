@@ -13,7 +13,7 @@ from datetime import date, datetime
 from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
 
-from app.api.schemas.reserva_schema import ReservaCreate
+from app.api.schemas.reserva_schema import ReservaCreate, ReservaCreateV1
 from app.domain.disponibilidad import (
     ESTADOS_QUE_OCUPAN,
     calcular_total,
@@ -135,6 +135,87 @@ class ReservaService:
 
             self.repo.commit()
             self.repo.flush()
+
+        return reserva
+
+    # ── HU-036 v1: crear reserva autenticada ────────────────
+    def crear_v1(self, usuario_actual, data: ReservaCreateV1) -> Reserva:
+        if not usuario_actual or not getattr(usuario_actual, "activo", False):
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Usuario no autenticado o inactivo",
+            )
+
+        habitacion = self.habitaciones.get_by_id(data.habitacion_id)
+        if not habitacion:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Habitación no encontrada",
+            )
+
+        hotel = self.hoteles.get_by_id(habitacion.hotel_id)
+        if not hotel or not hotel.activo:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="El hotel no acepta reservas",
+            )
+
+        if habitacion.estado == "mantenimiento":
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="La habitación no está disponible en esas fechas",
+            )
+
+        if data.huespedes > habitacion.capacidad:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"La capacidad máxima es {habitacion.capacidad} huéspedes",
+            )
+
+        with _lock_creacion:
+            existentes = self.habitaciones.reservas_solapadas(
+                habitacion.id, data.fecha_entrada, data.fecha_salida
+            )
+            if hay_conflicto(data.fecha_entrada, data.fecha_salida, existentes):
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="La habitación no está disponible en esas fechas",
+                )
+
+            tarifas = self.habitaciones.listar_tarifas(habitacion.id)
+            total, _ = calcular_total(
+                habitacion.precio_base,
+                tarifas,
+                data.fecha_entrada,
+                data.fecha_salida,
+            )
+
+            reserva = Reserva(
+                fecha_entrada=data.fecha_entrada,
+                fecha_salida=data.fecha_salida,
+                huespedes=data.huespedes,
+                total=total,
+                estado="PENDIENTE_PAGO",
+                usuario_id=usuario_actual.id,
+                habitacion_id=habitacion.id,
+            )
+            self.repo.add(reserva)
+            self.repo.flush()
+
+            self.notificaciones.crear(
+                usuario_id=usuario_actual.id,
+                tipo="reserva_creada",
+                asunto=f"Reserva #{reserva.id} registrada",
+                contenido=(
+                    f"Tu reserva en {hotel.nombre} del "
+                    f"{data.fecha_entrada:%d/%m/%Y} al {data.fecha_salida:%d/%m/%Y} "
+                    f"quedó registrada con estado 'PENDIENTE_PAGO'. Total: {total} COP."
+                ),
+                reserva_id=reserva.id,
+            )
+
+            self.repo.commit()
+            self.db.refresh(reserva)
 
         return reserva
 

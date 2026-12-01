@@ -4,8 +4,10 @@
 # HU-016: CRUD de hoteles / HU-001: CRUD de usuarios / HU-021: CRUD de habitaciones / HU-076: CRUD de evaluaciones / HU-036: Crear reserva / HU-039: Consultar reserva
 # ─────────────────────────────────────────────────────────────
 
-from fastapi import FastAPI, Depends, HTTPException, status
+from fastapi import FastAPI, Depends, HTTPException, Request, status
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
 from app.repository.database.session import get_db
@@ -14,7 +16,7 @@ from app.api.routers.hotel_router import router as hotel_router
 from app.api.routers.usuario_router import router as usuario_router
 from app.api.routers.habitacion_router import router as habitacion_router
 from app.api.routers.evaluacion_router import router as evaluacion_router
-from app.api.routers.reserva_router import router as reserva_router
+from app.api.routers.reserva_router import router as reserva_router, router_v1 as reserva_router_v1
 
 app = FastAPI(
     title="API Plataforma Intermediaria de Reservas de Hoteles",
@@ -29,12 +31,46 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+
+@app.exception_handler(HTTPException)
+async def http_exception_handler(request: Request, exc: HTTPException):
+    detail = exc.detail
+    if isinstance(detail, dict) and {"mensaje", "data", "success"} <= set(detail.keys()):
+        return JSONResponse(status_code=exc.status_code, content=detail)
+    return JSONResponse(
+        status_code=exc.status_code,
+        content={"mensaje": str(detail), "data": None, "success": False},
+    )
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_exception_handler(request: Request, exc: RequestValidationError):
+    errors = exc.errors()
+    msg = "; ".join(
+        f"{'.'.join(str(x) for x in e.get('loc', []) if x != 'body')}: {e.get('msg', 'inválido')}"
+        for e in errors
+    )
+    return JSONResponse(
+        status_code=400,
+        content={"mensaje": f"Error de validación: {msg}", "data": None, "success": False},
+    )
+
+
+@app.exception_handler(Exception)
+async def unhandled_exception_handler(request: Request, exc: Exception):
+    return JSONResponse(
+        status_code=503,
+        content={"mensaje": "Servicio no disponible. Intente nuevamente.", "data": None, "success": False},
+    )
+
+
 # ── Registro de routers ─────────────────────────────────────
 app.include_router(hotel_router)
 app.include_router(usuario_router)
 app.include_router(habitacion_router)
 app.include_router(evaluacion_router)
 app.include_router(reserva_router)
+app.include_router(reserva_router_v1)
 
 
 # ── Health check (público) ──────────────────────────────────
