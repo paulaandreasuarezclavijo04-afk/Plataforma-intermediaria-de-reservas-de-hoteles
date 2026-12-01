@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from app.repository.database.session import get_db
 
 from app.api.routers.auth_router import router as auth_router
-from app.api.routers.hotel_router import router as hotel_router, v1_router as hotel_v1_router
+from app.api.routers.hotel_router import router as hotel_router, router_v1 as hotel_v1_router
 from app.api.routers.usuario_router import router as usuario_router
 from app.api.routers.habitacion_router import router as habitacion_router, router_hoteles as habitacion_hotel_router
 from app.api.routers.evaluacion_router import router as evaluacion_router, router_reservas as evaluacion_reservas_router
