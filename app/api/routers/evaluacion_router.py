@@ -2,102 +2,61 @@
 # ROUTER DE EVALUACIONES — HU-076 (CRUD de evaluaciones)
 # ─────────────────────────────────────────────────────────────
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, status
 from sqlalchemy.orm import Session
 
-from app.api.schemas.evaluacion_schema import (
-    EvaluacionCreate,
-    EvaluacionResponse,
-    EvaluacionUpdate,
-    ResumenHotelEvaluaciones,
-    RespuestaHotelRequest
-)
+from app.api.schemas.evaluacion_schema import ApiResponse, EvaluacionCreateV1, EvaluacionDataV1, EvaluacionUpdateV1
+from app.dependencies.auth import get_current_user
 from app.repository.database.session import get_db
 from app.services.evaluacion_service import EvaluacionService
 
-router = APIRouter(prefix="/api/evaluaciones", tags=["Evaluaciones"])
+router = APIRouter(prefix="/api/v1/evaluaciones", tags=["Evaluaciones"])
+router_reservas = APIRouter(prefix="/api/v1/reservas", tags=["Evaluaciones"])
 
 
-@router.get(
-    "",
-    response_model=list[EvaluacionResponse],
-    summary="HU-076: listar evaluaciones (todas o por usuario)"
-)
-def listar(
-    usuario_id: int | None = Query(None),
-    db: Session = Depends(get_db)
-):
-    return EvaluacionService(db).listar(usuario_id=usuario_id)
+def _map(ev) -> EvaluacionDataV1:
+    return EvaluacionDataV1(
+        id=ev.id,
+        reserva_id=ev.reserva_id,
+        usuario_id=ev.usuario_id,
+        hotel_id=ev.hotel_id,
+        calificacion=ev.puntuacion,
+        comentario=ev.comentario,
+        estado=getattr(ev, "estado", "PENDIENTE_MODERACION"),
+        fecha_creacion=getattr(ev, "fecha_creacion", None),
+    )
 
 
-@router.post(
-    "",
-    response_model=EvaluacionResponse,
+@router.get("", response_model=ApiResponse[list[EvaluacionDataV1]], summary="HU-076: listar evaluaciones")
+def listar(db: Session = Depends(get_db), current_user=Depends(get_current_user)):
+    items = EvaluacionService(db).listar(current_user)
+    return ApiResponse(mensaje="Evaluaciones consultadas correctamente", data=[_map(e) for e in items], success=True)
+
+
+@router.get("/{evaluacion_id}", response_model=ApiResponse[EvaluacionDataV1], summary="HU-076: consultar evaluación")
+def obtener(evaluacion_id: int, db: Session = Depends(get_db), current_user=Depends(get_current_user)):
+    ev = EvaluacionService(db).obtener(evaluacion_id, current_user)
+    return ApiResponse(mensaje="Evaluación consultada correctamente", data=_map(ev), success=True)
+
+
+@router_reservas.post(
+    "/{reserva_id}/evaluaciones",
+    response_model=ApiResponse[EvaluacionDataV1],
     status_code=status.HTTP_201_CREATED,
-    summary="HU-076: crear evaluación (solo reservas completadas)"
+    summary="HU-076: crear evaluación de reserva",
 )
-def crear(data: EvaluacionCreate, db: Session = Depends(get_db)):
-    return EvaluacionService(db).crear(data)
+def crear(reserva_id: int, data: EvaluacionCreateV1, db: Session = Depends(get_db), current_user=Depends(get_current_user)):
+    ev = EvaluacionService(db).crear(reserva_id, data, current_user)
+    return ApiResponse(mensaje="Evaluación registrada y pendiente de moderación", data=_map(ev), success=True)
 
 
-# ── Consultas por hotel (antes de /{id}) ────────────────────
-@router.get(
-    "/hotel/{hotel_id}",
-    response_model=list[EvaluacionResponse],
-    summary="HU-076: evaluaciones públicas de un hotel"
-)
-def listar_por_hotel(hotel_id: int, db: Session = Depends(get_db)):
-    return EvaluacionService(db).listar_por_hotel(hotel_id)
+@router.put("/{evaluacion_id}", response_model=ApiResponse[EvaluacionDataV1], summary="HU-076: actualizar evaluación")
+def actualizar(evaluacion_id: int, data: EvaluacionUpdateV1, db: Session = Depends(get_db), current_user=Depends(get_current_user)):
+    ev = EvaluacionService(db).actualizar(evaluacion_id, data, current_user)
+    return ApiResponse(mensaje="Evaluación actualizada correctamente", data=_map(ev), success=True)
 
 
-@router.get(
-    "/hotel/{hotel_id}/resumen",
-    response_model=ResumenHotelEvaluaciones,
-    summary="HU-076: promedio y distribución de un hotel"
-)
-def resumen(hotel_id: int, db: Session = Depends(get_db)):
-    return EvaluacionService(db).resumen(hotel_id)
-
-
-@router.get(
-    "/{evaluacion_id}",
-    response_model=EvaluacionResponse,
-    summary="HU-076: consultar evaluación"
-)
-def obtener(evaluacion_id: int, db: Session = Depends(get_db)):
-    return EvaluacionService(db).obtener(evaluacion_id)
-
-
-@router.put(
-    "/{evaluacion_id}",
-    response_model=EvaluacionResponse,
-    summary="HU-076: actualizar evaluación"
-)
-def actualizar(
-    evaluacion_id: int,
-    data: EvaluacionUpdate,
-    db: Session = Depends(get_db)
-):
-    return EvaluacionService(db).actualizar(evaluacion_id, data)
-
-
-@router.delete(
-    "/{evaluacion_id}",
-    status_code=status.HTTP_204_NO_CONTENT,
-    summary="HU-076: eliminar evaluación"
-)
-def eliminar(evaluacion_id: int, db: Session = Depends(get_db)):
-    EvaluacionService(db).eliminar(evaluacion_id)
-
-
-@router.post(
-    "/{evaluacion_id}/respuesta",
-    response_model=EvaluacionResponse,
-    summary="HU-076: responder evaluación (hotel)"
-)
-def responder(
-    evaluacion_id: int,
-    data: RespuestaHotelRequest,
-    db: Session = Depends(get_db)
-):
-    return EvaluacionService(db).responder(evaluacion_id, data.respuesta)
+@router.delete("/{evaluacion_id}", response_model=ApiResponse[EvaluacionDataV1], summary="HU-076: retirar evaluación")
+def eliminar(evaluacion_id: int, db: Session = Depends(get_db), current_user=Depends(get_current_user)):
+    ev = EvaluacionService(db).eliminar(evaluacion_id, current_user)
+    return ApiResponse(mensaje="Evaluación retirada correctamente", data=_map(ev), success=True)

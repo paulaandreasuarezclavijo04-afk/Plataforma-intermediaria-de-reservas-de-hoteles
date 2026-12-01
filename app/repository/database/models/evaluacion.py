@@ -56,6 +56,12 @@ class Evaluacion(Base):
         nullable=True
     )
 
+    estado: Mapped[str] = mapped_column(
+        String(30),
+        default="PENDIENTE_MODERACION",
+        nullable=False
+    )
+
     usuario_id: Mapped[int] = mapped_column(
         ForeignKey("usuarios.id"),
         nullable=False
