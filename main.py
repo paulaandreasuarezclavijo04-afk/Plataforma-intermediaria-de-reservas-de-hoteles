@@ -17,6 +17,7 @@ from app.api.routers.hotel_router import router as hotel_router, v1_router as ho
 from app.api.routers.usuario_router import router as usuario_router
 from app.api.routers.habitacion_router import router as habitacion_router
 from app.api.routers.evaluacion_router import router as evaluacion_router
+from app.api.routers.integracion_router import router as integracion_pago_router
 from app.api.routers.notificacion_router import router as notificacion_router
 from app.api.routers.pago_router import router as pago_router, v1_router as pago_v1_router
 from app.api.routers.reserva_router import router as reserva_router
@@ -38,6 +39,7 @@ app.add_middleware(
 app.include_router(auth_router)
 app.include_router(hotel_router)
 app.include_router(hotel_v1_router)
+app.include_router(integracion_pago_router)
 app.include_router(usuario_router)
 app.include_router(habitacion_router)
 app.include_router(evaluacion_router)
