@@ -90,3 +90,33 @@ class ApiResponse(BaseModel, Generic[T]):
     mensaje: str
     data: T | None = None
     success: bool = True
+
+
+# ── HU-062 integración proveedor ────────────────────────────
+class SolicitudProveedorRequest(BaseModel):
+    transaccion_id: int = Field(..., gt=0)
+    referencia: str = Field(..., min_length=1, max_length=120)
+    importe: Decimal = Field(..., gt=0)
+    moneda: str = Field(..., min_length=3, max_length=3)
+
+    @field_validator("referencia")
+    @classmethod
+    def ref_valida(cls, v: str) -> str:
+        v = v.strip()
+        if not v:
+            raise ValueError("La referencia es obligatoria")
+        return v
+
+    @field_validator("moneda")
+    @classmethod
+    def moneda_valida(cls, v: str) -> str:
+        v = v.strip().upper()
+        if len(v) != 3:
+            raise ValueError("La moneda debe tener 3 caracteres")
+        return v
+
+
+class SolicitudProveedorData(BaseModel):
+    transaccion_id: int
+    referencia_proveedor: str
+    estado: str

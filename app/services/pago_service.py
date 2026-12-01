@@ -3,8 +3,10 @@
 # y HU-052 (procesar pago con pasarela simulada)
 # ─────────────────────────────────────────────────────────────
 
+import os
 import uuid
 from datetime import datetime
+from decimal import Decimal
 
 from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
@@ -54,6 +56,56 @@ class PagoService:
         self.repo.add(pago)
         self.repo.commit()
         self.repo.flush()
+        return pago
+
+    # ── HU-062: enviar solicitud al proveedor (integración) ──
+    def enviar_solicitud_proveedor(self, transaccion_id: int, referencia: str, importe, moneda: str) -> Pago:
+        pago = self._pago(transaccion_id)
+
+        if pago.estado not in ("pendiente", "PENDIENTE"):
+            # Idempotencia: si ya se envió y tiene referencia, devolverla
+            if pago.referencia_externa and pago.estado in ("PENDIENTE", "pendiente", "ENVIADO", "ENVIADA"):
+                return pago
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="La transacción no está en un estado válido para enviar solicitud",
+            )
+
+        if Decimal(str(importe)) != Decimal(str(pago.monto)):
+            # no revelar detalles internos excesivos; pero validar consistencia
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="El importe no coincide con la transacción")
+        if str(moneda).upper() != str(pago.moneda).upper():
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="La moneda no coincide con la transacción")
+
+        # Idempotencia/reintento: si ya tiene referencia externa, no duplicar
+        if pago.referencia_externa:
+            return pago
+
+        proveedor_api_key = os.getenv("PAGO_PROVEEDOR_API_KEY", "simulado")
+        proveedor_url = os.getenv("PAGO_PROVEEDOR_URL", "https://proveedor.example/pagos")
+        timeout_seg = int(os.getenv("PAGO_PROVEEDOR_TIMEOUT", "10"))
+
+        # Simulación controlada del proveedor
+        ref_norm = referencia.strip().upper()
+        if ref_norm.startswith("BADCREDS"):
+            # No registrar credenciales
+            raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="Error de autenticación con el proveedor de pagos")
+        if ref_norm.startswith("TIMEOUT"):
+            # Queda pendiente de conciliación
+            pago.estado = "PENDIENTE"
+            self.db.commit()
+            self.db.refresh(pago)
+            raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Tiempo de espera agotado con el proveedor. Transacción pendiente de conciliación")
+        if ref_norm.startswith("INVALIDRESP"):
+            raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="Respuesta inválida del proveedor de pagos")
+
+        # "Envío" simulado exitoso
+        _ = (proveedor_api_key, proveedor_url, timeout_seg)  # usados desde config segura, no loguear
+        referencia_proveedor = f"PAY-{uuid.uuid4().hex[:10].upper()}"
+        pago.referencia_externa = referencia_proveedor
+        pago.estado = "PENDIENTE"
+        self.db.commit()
+        self.db.refresh(pago)
         return pago
 
     # ── HU-052: procesar pago ───────────────────────────────
