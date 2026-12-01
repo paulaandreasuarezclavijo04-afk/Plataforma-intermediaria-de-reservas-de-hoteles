@@ -7,16 +7,22 @@ from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.orm import Session
 
 from app.api.schemas.reserva_schema import (
+    ApiResponse,
     CancelarReservaRequest,
     ConfirmacionResponse,
+    HabitacionResumenV1,
+    ReservaConsultaData,
     ReservaCreate,
     ReservaDetalle,
-    ReservaResponse
+    ReservaListData,
+    ReservaResponse,
 )
+from app.dependencies.auth import get_current_user
 from app.repository.database.session import get_db
 from app.services.reserva_service import ReservaService
 
 router = APIRouter(prefix="/api/reservas", tags=["Reservas"])
+router_v1 = APIRouter(prefix="/api/v1/reservas", tags=["Reservas"])
 
 
 @router.get(
@@ -123,3 +129,65 @@ def obtener(reserva_id: int, db: Session = Depends(get_db)):
 # )
 # def completar(reserva_id: int, db: Session = Depends(get_db)):
 #     return ReservaService(db).completar(reserva_id)
+
+
+def _map_reserva_v1(reserva) -> ReservaConsultaData:
+    hab = getattr(reserva, "habitacion", None)
+    hotel = getattr(hab, "hotel", None) if hab else None
+    return ReservaConsultaData(
+        id=reserva.id,
+        estado=reserva.estado,
+        hotel=getattr(hotel, "nombre", None),
+        habitacion=HabitacionResumenV1(
+            id=hab.id,
+            numero=getattr(hab, "numero", None),
+            hotel_id=getattr(hab, "hotel_id", None),
+            hotel=getattr(hotel, "nombre", None),
+        ) if hab else None,
+        fecha_entrada=reserva.fecha_entrada,
+        fecha_salida=reserva.fecha_salida,
+        huespedes=reserva.huespedes,
+        total=reserva.total,
+    )
+
+
+@router_v1.get(
+    "",
+    response_model=ApiResponse[ReservaListData],
+    summary="HU-039: consultar listado de reservas",
+)
+def listar_v1(
+    limit: int = Query(20, ge=1, le=100),
+    offset: int = Query(0, ge=0),
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
+):
+    items, total = ReservaService(db).listar_v1(current_user, limit=limit, offset=offset)
+    return ApiResponse(
+        mensaje="Reservas consultadas correctamente",
+        data=ReservaListData(
+            items=[_map_reserva_v1(r) for r in items],
+            total=total,
+            limit=limit,
+            offset=offset,
+        ),
+        success=True,
+    )
+
+
+@router_v1.get(
+    "/{reserva_id}",
+    response_model=ApiResponse[ReservaConsultaData],
+    summary="HU-039: consultar reserva por id",
+)
+def obtener_v1(
+    reserva_id: int,
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
+):
+    reserva = ReservaService(db).obtener_v1(reserva_id, current_user)
+    return ApiResponse(
+        mensaje="Reserva consultada correctamente",
+        data=_map_reserva_v1(reserva),
+        success=True,
+    )

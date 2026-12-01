@@ -160,6 +160,31 @@ class ReservaService:
             )
         return reserva
 
+    # ── HU-039 v1: consultar reservas con auth/permisos ─────
+    def _es_staff(self, usuario) -> bool:
+        rol = getattr(getattr(usuario, "rol", None), "nombre", "")
+        return rol in {"admin", "soporte"}
+
+    def listar_v1(self, usuario_actual, *, limit: int = 20, offset: int = 0) -> tuple[list[Reserva], int]:
+        if not usuario_actual or not getattr(usuario_actual, "activo", False):
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="No autenticado")
+        usuario_id = None if self._es_staff(usuario_actual) else usuario_actual.id
+        items = self.repo.list_filtrado(usuario_id=usuario_id, limit=limit, offset=offset)
+        # total simple: para staff todas, para huésped propias
+        all_items = self.repo.list_filtrado(usuario_id=usuario_id, limit=100000, offset=0)
+        return items, len(all_items)
+
+    def obtener_v1(self, reserva_id: int, usuario_actual) -> Reserva:
+        if not usuario_actual or not getattr(usuario_actual, "activo", False):
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="No autenticado")
+        reserva = self.repo.get_detalle(reserva_id)
+        if not reserva:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Reserva no encontrada")
+        if reserva.usuario_id != usuario_actual.id and not self._es_staff(usuario_actual):
+            # política privacidad: no revelar existencia
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Reserva no encontrada")
+        return reserva
+
     # ── HU-068: confirmación de reserva ─────────────────────
     def confirmar(self, reserva_id: int) -> tuple[Reserva, Notificacion | None]:
         reserva = self.obtener(reserva_id)

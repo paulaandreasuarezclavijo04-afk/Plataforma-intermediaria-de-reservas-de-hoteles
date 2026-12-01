@@ -5,8 +5,11 @@
 
 from datetime import date, datetime
 from decimal import Decimal
+from typing import Generic, TypeVar
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+T = TypeVar("T")
 
 
 class ReservaCreate(BaseModel):
@@ -93,3 +96,35 @@ class ConfirmacionResponse(BaseModel):
     asunto: str | None = None
     contenido: str | None = None
     fecha: datetime | None = None
+
+
+# ── HU-039 v1 ───────────────────────────────────────────────
+class HabitacionResumenV1(BaseModel):
+    id: int
+    numero: str | None = None
+    hotel_id: int | None = None
+    hotel: str | None = None
+
+
+class ReservaConsultaData(BaseModel):
+    id: int
+    estado: str
+    hotel: str | None = None
+    habitacion: HabitacionResumenV1 | None = None
+    fecha_entrada: date
+    fecha_salida: date
+    huespedes: int
+    total: Decimal
+
+
+class ReservaListData(BaseModel):
+    items: list[ReservaConsultaData]
+    total: int
+    limit: int
+    offset: int
+
+
+class ApiResponse(BaseModel, Generic[T]):
+    mensaje: str
+    data: T | None = None
+    success: bool = True
