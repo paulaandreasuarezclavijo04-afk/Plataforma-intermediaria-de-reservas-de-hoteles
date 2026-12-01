@@ -16,7 +16,7 @@ from app.api.routers.auth_router import router as auth_router
 from app.api.routers.hotel_router import router as hotel_router, v1_router as hotel_v1_router
 from app.api.routers.usuario_router import router as usuario_router
 from app.api.routers.habitacion_router import router as habitacion_router, router_hoteles as habitacion_hotel_router
-from app.api.routers.evaluacion_router import router as evaluacion_router
+from app.api.routers.evaluacion_router import router as evaluacion_router, router_reservas as evaluacion_reservas_router
 from app.api.routers.integracion_router import router as integracion_pago_router
 from app.api.routers.notificacion_router import router as notificacion_router
 from app.api.routers.pago_router import router as pago_router, v1_router as pago_v1_router
@@ -66,6 +66,7 @@ app.include_router(usuario_router)
 app.include_router(habitacion_router)
 app.include_router(habitacion_hotel_router)
 app.include_router(evaluacion_router)
+app.include_router(evaluacion_reservas_router)
 app.include_router(notificacion_router)
 app.include_router(pago_router)
 app.include_router(pago_v1_router)
