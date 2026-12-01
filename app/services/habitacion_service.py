@@ -1,193 +1,146 @@
 # ─────────────────────────────────────────────────────────────
-# SERVICIO DE HABITACIONES Y TARIFAS — HU-021
+# SERVICIO DE HABITACIONES — HU-021 (CRUD de habitaciones)
 # ─────────────────────────────────────────────────────────────
 
 from fastapi import HTTPException, status
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.api.schemas.habitacion_schema import (
-    HabitacionCreate,
-    HabitacionUpdate,
-    TarifaCreate,
-    TarifaUpdate,
-    TipoHabitacionCreate
-)
-from app.repository.database.models import Habitacion, Tarifa, TipoHabitacion
+from app.api.schemas.habitacion_schema import HabitacionCreateV1, HabitacionUpdateV1
+from app.repository.database.models import Habitacion, Hotel, TipoHabitacion
 from app.repository.habitacion_repository import HabitacionRepository
-from app.repository.reserva_repository import ReservaRepository
 from app.repository.hotel_repository import HotelRepository
+from app.repository.reserva_repository import ReservaRepository
 
 
 class HabitacionService:
-
     def __init__(self, db: Session):
         self.db = db
         self.repo = HabitacionRepository(db)
         self.hoteles = HotelRepository(db)
         self.reservas = ReservaRepository(db)
 
-    # ── Tipos de habitación ─────────────────────────────────
-    def listar_tipos(self) -> list[TipoHabitacion]:
-        return self.repo.list_tipos()
+    def _rol(self, usuario) -> str:
+        return getattr(getattr(usuario, "rol", None), "nombre", "")
 
-    def crear_tipo(self, data: TipoHabitacionCreate) -> TipoHabitacion:
-        tipo = TipoHabitacion(
-            nombre=data.nombre.strip().title(),
-            descripcion=data.descripcion
-        )
-        self.repo.add_tipo(tipo)
-        self.repo.commit()
-        self.repo.flush()
+    def _puede_gestionar_hotel(self, usuario, hotel: Hotel) -> bool:
+        return self._rol(usuario) == "admin" or hotel.propietario_id == usuario.id
+
+    def _hotel_o_404(self, hotel_id: int) -> Hotel:
+        hotel = self.hoteles.get_by_id(hotel_id)
+        if not hotel:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Hotel no encontrado")
+        return hotel
+
+    def _habitacion_o_404(self, habitacion_id: int) -> Habitacion:
+        hab = self.repo.get_by_id(habitacion_id)
+        if not hab:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Habitación no encontrada")
+        return hab
+
+    def _asegurar_gestor(self, usuario, hotel: Hotel):
+        if not self._puede_gestionar_hotel(usuario, hotel):
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="No tienes permisos para administrar habitaciones de este hotel")
+
+    def _resolver_tipo(self, nombre: str) -> TipoHabitacion:
+        nombre = nombre.strip().upper()
+        stmt = select(TipoHabitacion).where(func.upper(TipoHabitacion.nombre) == nombre)
+        tipo = self.db.scalars(stmt).first()
+        if tipo:
+            return tipo
+        tipo = TipoHabitacion(nombre=nombre, descripcion=None)
+        self.db.add(tipo)
+        self.db.flush()
         return tipo
 
-    # ── Consultas ───────────────────────────────────────────
-    def listar(self, hotel_id: int, incluir_todos: bool = False) -> list[Habitacion]:
-        self._hotel_existe(hotel_id)
-        return self.repo.list_by_hotel(hotel_id, incluir_todos=incluir_todos)
+    def _siguiente_numero(self, hotel_id: int) -> str:
+        stmt = select(func.count(Habitacion.id)).where(Habitacion.hotel_id == hotel_id)
+        n = (self.db.scalar(stmt) or 0) + 1
+        # ensure uniqueness
+        while self.repo.get_by_hotel_y_numero(hotel_id, str(n)):
+            n += 1
+        return str(n)
 
-    def obtener(self, habitacion_id: int) -> Habitacion:
-        habitacion = self.repo.get_by_id(habitacion_id)
-        if not habitacion:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="Habitación no encontrado"
-            )
-        return habitacion
+    def _estado_respuesta(self, estado: str) -> str:
+        e = (estado or "").upper()
+        if e == "DISPONIBLE":
+            return "ACTIVA"
+        return e
 
-    # ── Crear ───────────────────────────────────────────────
-    def crear(self, data: HabitacionCreate) -> Habitacion:
-        self._hotel_existe(data.hotel_id, solo_activos=True)
+    def _estado_db(self, estado: str) -> str:
+        return estado.strip().upper()
 
-        if not self.repo.get_tipo(data.tipo_id):
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="Tipo de habitación no existe"
-            )
+    def to_data(self, hab: Habitacion) -> dict:
+        tipo_nombre = hab.tipo.nombre if getattr(hab, "tipo", None) else None
+        return {
+            "id": hab.id,
+            "hotel_id": hab.hotel_id,
+            "tipo": (tipo_nombre or "").upper(),
+            "capacidad": hab.capacidad,
+            "tarifa_base": hab.precio_base,
+            "estado": self._estado_respuesta(hab.estado),
+        }
 
-        if self.repo.get_by_hotel_y_numero(data.hotel_id, data.numero):
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail=f"Ya existe la habitación {data.numero} en ese hotel"
-            )
+    def listar_por_hotel(self, hotel_id: int, usuario) -> list[dict]:
+        hotel = self._hotel_o_404(hotel_id)
+        self._asegurar_gestor(usuario, hotel)
+        habitaciones = self.repo.list_by_hotel(hotel_id, incluir_todos=True)
+        return [self.to_data(h) for h in habitaciones if self._estado_respuesta(h.estado) != "RETIRADA"]
 
-        habitacion = Habitacion(
-            numero=data.numero,
+    def obtener(self, habitacion_id: int, usuario) -> dict:
+        hab = self._habitacion_o_404(habitacion_id)
+        hotel = self._hotel_o_404(hab.hotel_id)
+        self._asegurar_gestor(usuario, hotel)
+        if self._estado_respuesta(hab.estado) == "RETIRADA":
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Habitación no encontrada")
+        return self.to_data(hab)
+
+    def crear(self, hotel_id: int, data: HabitacionCreateV1, usuario) -> dict:
+        hotel = self._hotel_o_404(hotel_id)
+        self._asegurar_gestor(usuario, hotel)
+        tipo = self._resolver_tipo(data.tipo)
+        hab = Habitacion(
+            numero=self._siguiente_numero(hotel_id),
             capacidad=data.capacidad,
-            precio_base=data.precio_base,
-            estado="disponible",
-            hotel_id=data.hotel_id,
-            tipo_id=data.tipo_id
+            precio_base=data.tarifa_base,
+            estado=self._estado_db(data.estado),
+            hotel_id=hotel_id,
+            tipo_id=tipo.id,
         )
-        self.repo.add(habitacion)
+        self.repo.add(hab)
         self.repo.commit()
-        self.repo.flush()
-        return habitacion
+        self.db.refresh(hab)
+        return self.to_data(hab)
 
-    # ── Actualizar ──────────────────────────────────────────
-    def actualizar(self, habitacion_id: int, data: HabitacionUpdate) -> Habitacion:
-        habitacion = self.obtener(habitacion_id)
-        cambios = data.model_dump(exclude_unset=True)
-
-        if "numero" in cambios and cambios["numero"]:
-            numero = cambios["numero"].strip()
-            existente = self.repo.get_by_hotel_y_numero(
-                habitacion.hotel_id, numero
-            )
-            if existente and existente.id != habitacion_id:
-                raise HTTPException(
-                    status_code=status.HTTP_409_CONFLICT,
-                    detail=f"Ya existe la habitación {numero} en ese hotel"
-                )
-            habitacion.numero = numero
-
-        if cambios.get("tipo_id") and not self.repo.get_tipo(cambios["tipo_id"]):
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="Tipo de habitación no existe"
-            )
-
-        for campo in ("tipo_id", "capacidad", "precio_base", "estado"):
-            if campo in cambios and cambios[campo] is not None:
-                setattr(habitacion, campo, cambios[campo])
-
-        self.repo.commit()
-        self.repo.flush()
-        return habitacion
-
-    # ── Eliminar (solo si no tiene reservas) ────────────────
-    def eliminar(self, habitacion_id: int) -> None:
-        habitacion = self.obtener(habitacion_id)
-
-        reservas = self.reservas.list_by_habitacion(habitacion_id)
-        if reservas:
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail="No se puede eliminar: la habitación tiene reservas"
-            )
-
-        self.repo.delete(habitacion)
-        self.repo.commit()
-
-    # ── Tarifas ─────────────────────────────────────────────
-    def listar_tarifas(self, habitacion_id: int) -> list[Tarifa]:
-        self.obtener(habitacion_id)
-        return self.repo.listar_tarifas(habitacion_id)
-
-    def crear_tarifa(self, habitacion_id: int, data: TarifaCreate) -> Tarifa:
-        self.obtener(habitacion_id)
-        tarifa = Tarifa(
-            nombre=data.nombre.strip(),
-            precio_noche=data.precio_noche,
-            moneda=data.moneda.upper(),
-            fecha_inicio=data.fecha_inicio,
-            fecha_fin=data.fecha_fin,
-            activa=data.activa,
-            habitacion_id=habitacion_id
-        )
-        self.repo.add(tarifa)
-        self.repo.commit()
-        self.repo.flush()
-        return tarifa
-
-    def actualizar_tarifa(self, tarifa_id: int, data: TarifaUpdate) -> Tarifa:
-        tarifa = self.db.get(Tarifa, tarifa_id)
-        if not tarifa:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="Tarifa no encontrada"
-            )
+    def actualizar(self, habitacion_id: int, data: HabitacionUpdateV1, usuario) -> dict:
+        hab = self._habitacion_o_404(habitacion_id)
+        hotel = self._hotel_o_404(hab.hotel_id)
+        self._asegurar_gestor(usuario, hotel)
+        if self._estado_respuesta(hab.estado) == "RETIRADA":
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Habitación no encontrada")
 
         cambios = data.model_dump(exclude_unset=True)
-        if "fecha_inicio" in cambios and "fecha_fin" in cambios:
-            if cambios["fecha_fin"] <= cambios["fecha_inicio"]:
-                raise HTTPException(
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                    detail="fecha_fin debe ser posterior a fecha_inicio"
-                )
-
-        for campo, valor in cambios.items():
-            if valor is not None:
-                setattr(tarifa, campo, valor)
+        if "tipo" in cambios and cambios["tipo"] is not None:
+            hab.tipo_id = self._resolver_tipo(cambios["tipo"]).id
+        if "capacidad" in cambios and cambios["capacidad"] is not None:
+            hab.capacidad = cambios["capacidad"]
+        if "tarifa_base" in cambios and cambios["tarifa_base"] is not None:
+            hab.precio_base = cambios["tarifa_base"]
+        if "estado" in cambios and cambios["estado"] is not None:
+            hab.estado = self._estado_db(cambios["estado"])
 
         self.repo.commit()
-        self.repo.flush()
-        return tarifa
+        self.db.refresh(hab)
+        return self.to_data(hab)
 
-    def eliminar_tarifa(self, tarifa_id: int) -> None:
-        tarifa = self.db.get(Tarifa, tarifa_id)
-        if not tarifa:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="Tarifa no encontrada"
-            )
-        self.repo.delete(tarifa)
+    def eliminar(self, habitacion_id: int, usuario) -> dict:
+        hab = self._habitacion_o_404(habitacion_id)
+        hotel = self._hotel_o_404(hab.hotel_id)
+        self._asegurar_gestor(usuario, hotel)
+        if self._estado_respuesta(hab.estado) == "RETIRADA":
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Habitación no encontrada")
+        # Retiro lógico: conserva trazabilidad incluso si tiene reservas
+        hab.estado = "RETIRADA"
         self.repo.commit()
-
-    # ── Auxiliares ──────────────────────────────────────────
-    def _hotel_existe(self, hotel_id: int, solo_activos: bool = False) -> None:
-        hotel = self.hoteles.get_by_id(hotel_id)
-        if not hotel or (solo_activos and not hotel.activo):
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="Hotel no encontrado"
-            )
+        self.db.refresh(hab)
+        return self.to_data(hab)

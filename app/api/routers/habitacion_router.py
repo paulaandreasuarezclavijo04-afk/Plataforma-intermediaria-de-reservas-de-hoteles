@@ -1,144 +1,65 @@
 # ─────────────────────────────────────────────────────────────
-# ROUTER DE HABITACIONES — HU-021 (CRUD de habitaciones + tarifas)
+# ROUTER DE HABITACIONES — HU-021 (CRUD de habitaciones)
 # ─────────────────────────────────────────────────────────────
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, status
 from sqlalchemy.orm import Session
 
-from app.api.schemas.habitacion_schema import (
-    HabitacionCreate,
-    HabitacionResponse,
-    HabitacionUpdate,
-    TarifaCreate,
-    TarifaResponse,
-    TarifaUpdate,
-    TipoHabitacionCreate,
-    TipoHabitacionResponse
-)
+from app.api.schemas.habitacion_schema import ApiResponse, HabitacionCreateV1, HabitacionDataV1, HabitacionUpdateV1
+from app.dependencies.auth import get_current_user
 from app.repository.database.session import get_db
 from app.services.habitacion_service import HabitacionService
 
-router = APIRouter(prefix="/api/habitaciones", tags=["Habitaciones"])
+router_hoteles = APIRouter(prefix="/api/v1/hoteles", tags=["Habitaciones"])
+router = APIRouter(prefix="/api/v1/habitaciones", tags=["Habitaciones"])
 
 
-# ── Tipos de habitación (antes de /{id}) ────────────────────
-@router.get(
-    "/tipos",
-    response_model=list[TipoHabitacionResponse],
-    summary="HU-021: listar tipos de habitación"
+@router_hoteles.get(
+    "/{hotel_id}/habitaciones",
+    response_model=ApiResponse[list[HabitacionDataV1]],
+    summary="HU-021: listar habitaciones de un hotel",
 )
-def listar_tipos(db: Session = Depends(get_db)):
-    return HabitacionService(db).listar_tipos()
+def listar_por_hotel(hotel_id: int, db: Session = Depends(get_db), current_user=Depends(get_current_user)):
+    data = HabitacionService(db).listar_por_hotel(hotel_id, current_user)
+    return ApiResponse(mensaje="Habitaciones consultadas correctamente", data=data, success=True)
 
 
-@router.post(
-    "/tipos",
-    response_model=TipoHabitacionResponse,
+@router_hoteles.post(
+    "/{hotel_id}/habitaciones",
+    response_model=ApiResponse[HabitacionDataV1],
     status_code=status.HTTP_201_CREATED,
-    summary="HU-021: crear tipo de habitación"
+    summary="HU-021: crear habitación",
 )
-def crear_tipo(data: TipoHabitacionCreate, db: Session = Depends(get_db)):
-    return HabitacionService(db).crear_tipo(data)
-
-
-# ── Habitaciones ────────────────────────────────────────────
-@router.get(
-    "",
-    response_model=list[HabitacionResponse],
-    summary="HU-021: listar habitaciones de un hotel"
-)
-def listar(
-    hotel_id: int = Query(..., description="Hotel a consultar"),
-    incluir_todos: bool = Query(False, description="Incluir mantenimiento"),
-    db: Session = Depends(get_db)
-):
-    return HabitacionService(db).listar(
-        hotel_id, incluir_todos=incluir_todos
-    )
-
-
-@router.post(
-    "",
-    response_model=HabitacionResponse,
-    status_code=status.HTTP_201_CREATED,
-    summary="HU-021: crear habitación"
-)
-def crear(data: HabitacionCreate, db: Session = Depends(get_db)):
-    return HabitacionService(db).crear(data)
+def crear(hotel_id: int, payload: HabitacionCreateV1, db: Session = Depends(get_db), current_user=Depends(get_current_user)):
+    data = HabitacionService(db).crear(hotel_id, payload, current_user)
+    return ApiResponse(mensaje="Habitación creada correctamente", data=data, success=True)
 
 
 @router.get(
     "/{habitacion_id}",
-    response_model=HabitacionResponse,
-    summary="HU-021: consultar habitación"
+    response_model=ApiResponse[HabitacionDataV1],
+    summary="HU-021: consultar habitación",
 )
-def obtener(habitacion_id: int, db: Session = Depends(get_db)):
-    return HabitacionService(db).obtener(habitacion_id)
+def obtener(habitacion_id: int, db: Session = Depends(get_db), current_user=Depends(get_current_user)):
+    data = HabitacionService(db).obtener(habitacion_id, current_user)
+    return ApiResponse(mensaje="Habitación consultada correctamente", data=data, success=True)
 
 
 @router.put(
     "/{habitacion_id}",
-    response_model=HabitacionResponse,
-    summary="HU-021: actualizar habitación"
+    response_model=ApiResponse[HabitacionDataV1],
+    summary="HU-021: actualizar habitación",
 )
-def actualizar(
-    habitacion_id: int,
-    data: HabitacionUpdate,
-    db: Session = Depends(get_db)
-):
-    return HabitacionService(db).actualizar(habitacion_id, data)
+def actualizar(habitacion_id: int, payload: HabitacionUpdateV1, db: Session = Depends(get_db), current_user=Depends(get_current_user)):
+    data = HabitacionService(db).actualizar(habitacion_id, payload, current_user)
+    return ApiResponse(mensaje="Habitación actualizada correctamente", data=data, success=True)
 
 
 @router.delete(
     "/{habitacion_id}",
-    status_code=status.HTTP_204_NO_CONTENT,
-    summary="HU-021: eliminar habitación (si no tiene reservas)"
+    response_model=ApiResponse[HabitacionDataV1],
+    summary="HU-021: retirar habitación",
 )
-def eliminar(habitacion_id: int, db: Session = Depends(get_db)):
-    HabitacionService(db).eliminar(habitacion_id)
-
-
-# ── Tarifas ─────────────────────────────────────────────────
-@router.get(
-    "/{habitacion_id}/tarifas",
-    response_model=list[TarifaResponse],
-    summary="HU-021: listar tarifas de una habitación"
-)
-def listar_tarifas(habitacion_id: int, db: Session = Depends(get_db)):
-    return HabitacionService(db).listar_tarifas(habitacion_id)
-
-
-@router.post(
-    "/{habitacion_id}/tarifas",
-    response_model=TarifaResponse,
-    status_code=status.HTTP_201_CREATED,
-    summary="HU-021: crear tarifa"
-)
-def crear_tarifa(
-    habitacion_id: int,
-    data: TarifaCreate,
-    db: Session = Depends(get_db)
-):
-    return HabitacionService(db).crear_tarifa(habitacion_id, data)
-
-
-@router.put(
-    "/tarifas/{tarifa_id}",
-    response_model=TarifaResponse,
-    summary="HU-021: actualizar tarifa"
-)
-def actualizar_tarifa(
-    tarifa_id: int,
-    data: TarifaUpdate,
-    db: Session = Depends(get_db)
-):
-    return HabitacionService(db).actualizar_tarifa(tarifa_id, data)
-
-
-@router.delete(
-    "/tarifas/{tarifa_id}",
-    status_code=status.HTTP_204_NO_CONTENT,
-    summary="HU-021: eliminar tarifa"
-)
-def eliminar_tarifa(tarifa_id: int, db: Session = Depends(get_db)):
-    HabitacionService(db).eliminar_tarifa(tarifa_id)
+def eliminar(habitacion_id: int, db: Session = Depends(get_db), current_user=Depends(get_current_user)):
+    data = HabitacionService(db).eliminar(habitacion_id, current_user)
+    return ApiResponse(mensaje="Habitación retirada correctamente", data=data, success=True)
