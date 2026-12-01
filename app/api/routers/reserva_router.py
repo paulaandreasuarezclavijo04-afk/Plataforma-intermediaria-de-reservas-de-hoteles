@@ -98,26 +98,26 @@ def obtener_confirmacion(reserva_id: int, db: Session = Depends(get_db)):
         contenido=notificacion.contenido if notificacion else None,
         fecha=notificacion.fecha_envio if notificacion else None
     )
-
-
-@router.post(
-    "/{reserva_id}/cancelar",
-    response_model=ReservaResponse,
-    summary="Cancelar reserva (con reembolso automático)"
-)
-def cancelar(
-    reserva_id: int,
-    data: CancelarReservaRequest | None = None,
-    db: Session = Depends(get_db)
-):
-    motivo = data.motivo if data else None
-    return ReservaService(db).cancelar(reserva_id, motivo)
-
-
-@router.post(
-    "/{reserva_id}/completar",
-    response_model=ReservaResponse,
-    summary="Marcar estancia completada (habilita evaluar)"
-)
-def completar(reserva_id: int, db: Session = Depends(get_db)):
-    return ReservaService(db).completar(reserva_id)
+#
+#
+# @router.post(
+#     "/{reserva_id}/cancelar",
+#     response_model=ReservaResponse,
+#     summary="Cancelar reserva (con reembolso automático)"
+# )
+# def cancelar(
+#     reserva_id: int,
+#     data: CancelarReservaRequest | None = None,
+#     db: Session = Depends(get_db)
+# ):
+#     motivo = data.motivo if data else None
+#     return ReservaService(db).cancelar(reserva_id, motivo)
+#
+#
+# @router.post(
+#     "/{reserva_id}/completar",
+#     response_model=ReservaResponse,
+#     summary="Marcar estancia completada (habilita evaluar)"
+# )
+# def completar(reserva_id: int, db: Session = Depends(get_db)):
+#     return ReservaService(db).completar(reserva_id)
