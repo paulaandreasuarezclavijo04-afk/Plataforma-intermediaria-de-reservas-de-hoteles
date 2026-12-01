@@ -5,8 +5,11 @@
 
 from datetime import date, datetime
 from decimal import Decimal
+from typing import Generic, TypeVar
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+T = TypeVar("T")
 
 
 class ReservaCreate(BaseModel):
@@ -93,3 +96,37 @@ class ConfirmacionResponse(BaseModel):
     asunto: str | None = None
     contenido: str | None = None
     fecha: datetime | None = None
+
+
+# ── HU-036 v1 ───────────────────────────────────────────────
+class ReservaCreateV1(BaseModel):
+    habitacion_id: int = Field(..., gt=0)
+    fecha_entrada: date
+    fecha_salida: date
+    huespedes: int = Field(..., ge=1)
+
+    @field_validator("fecha_salida")
+    @classmethod
+    def fechas_validas(cls, v: date, info) -> date:
+        entrada = info.data.get("fecha_entrada")
+        if entrada and v <= entrada:
+            raise ValueError("La fecha de salida debe ser posterior a la de entrada")
+        return v
+
+
+class ReservaV1Data(BaseModel):
+    id: int
+    estado: str
+    hotel: str | None = None
+    habitacion_id: int
+    habitacion: str | None = None
+    fecha_entrada: date
+    fecha_salida: date
+    huespedes: int
+    total: Decimal
+
+
+class ApiResponse(BaseModel, Generic[T]):
+    mensaje: str
+    data: T | None = None
+    success: bool = True
