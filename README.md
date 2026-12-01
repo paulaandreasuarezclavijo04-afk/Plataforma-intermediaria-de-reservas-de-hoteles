@@ -1,3 +1,6 @@
+<<<<<<< HEAD
+# Plataforma-intermediaria-de-reservas-de-hoteles
+=======
 # Plataforma-intermediaria-de-reservas-de-hoteles
 
 API REST de una plataforma intermediaria de reservas de hoteles (huéspedes ↔ hoteles).
@@ -127,3 +130,4 @@ Documentación interactiva: <http://127.0.0.1:8000/docs>
 - **Correos simulados:** no se envían correos reales; cada mensaje (verificación,
   recuperación, confirmación) queda registrado en la tabla `notificaciones`.
 - **Pasarela de pagos:** simulada, sin integración real de terceros.
+>>>>>>> origin/development

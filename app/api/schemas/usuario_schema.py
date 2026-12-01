@@ -2,20 +2,18 @@
 # SCHEMAS DE USUARIO — HU-001 (CRUD de usuarios)
 # ─────────────────────────────────────────────────────────────
 
-from datetime import datetime
-
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, validator
 
 
 class UsuarioCreate(BaseModel):
-    nombres: str = Field(..., min_length=2, max_length=100)
-    apellidos: str = Field(..., min_length=2, max_length=100)
-    correo: str = Field(..., max_length=150)
-    password: str = Field(..., min_length=6, max_length=128)
-    telefono: str | None = Field(None, max_length=30)
-    rol: str = Field(default="huesped", description="admin | propietario | huesped")
+    nombres: str = Field(..., min_length=2, max_length=100, description="Nombres del usuario")
+    apellidos: str = Field(..., min_length=2, max_length=100, description="Apellidos del usuario")
+    correo: str = Field(..., min_length=5, max_length=150, description="Correo electrónico único")
+    telefono: str | None = Field(None, max_length=30, description="Teléfono opcional")
+    rol_id: int = Field(..., description="ID del rol (1=admin, 2=propietario, 3=huesped)")
+    password: str = Field(..., min_length=6, max_length=128, description="Contraseña del usuario")
 
-    @field_validator("correo")
+    @validator("correo")
     @classmethod
     def correo_valido(cls, v: str) -> str:
         v = v.strip().lower()
@@ -23,24 +21,32 @@ class UsuarioCreate(BaseModel):
             raise ValueError("Correo electrónico inválido")
         return v
 
+    @validator("telefono")
+    @classmethod
+    def telefono_solo_numeros(cls, v: str | None) -> str | None:
+        if v is not None:
+            numeros = "".join(filter(str.isdigit, v))
+            if len(numeros) > 15:
+                raise ValueError("El teléfono no puede tener más de 15 dígitos")
+            if len(numeros) > 0 and len(numeros) < 7:
+                raise ValueError("El teléfono debe tener al menos 7 dígitos")
+        return v
+
 
 class UsuarioUpdate(BaseModel):
     nombres: str | None = Field(None, min_length=2, max_length=100)
     apellidos: str | None = Field(None, min_length=2, max_length=100)
-    correo: str | None = Field(None, max_length=150)
+    correo: str | None = Field(None, min_length=5, max_length=150)
     telefono: str | None = Field(None, max_length=30)
-    password: str | None = Field(None, min_length=6, max_length=128)
-    rol: str | None = None
-    activo: bool | None = None
+    activo: bool | None = Field(None, description="Activar/desactivar usuario")
 
-    @field_validator("correo")
+    @validator("correo")
     @classmethod
-    def correo_valido(cls, v: str | None) -> str | None:
-        if v is None:
-            return v
-        v = v.strip().lower()
-        if "@" not in v or "." not in v.split("@")[-1]:
-            raise ValueError("Correo electrónico inválido")
+    def correo_valido_actualizacion(cls, v: str | None) -> str | None:
+        if v is not None:
+            v = v.strip().lower()
+            if "@" not in v or "." not in v.split("@")[-1]:
+                raise ValueError("Correo electrónico inválido")
         return v
 
 
@@ -53,6 +59,8 @@ class UsuarioResponse(BaseModel):
     correo: str
     telefono: str | None
     activo: bool
-    correo_verificado: bool
-    rol_nombre: str | None = None
-    fecha_creacion: datetime
+    rol_nombre: str | None = "huesped"
+
+
+class UsuarioAsignarRol(BaseModel):
+    rol_id: int = Field(..., description="ID del rol a asignar (1=admin, 2=propietario, 3=huesped)")
